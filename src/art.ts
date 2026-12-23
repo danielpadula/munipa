@@ -563,3 +563,42 @@ export function createArt(scene: Phaser.Scene) {
     repeat: -1,
   })
 }
+
+const FLOOR_H = 28
+
+/** La municipalidad, con el reloj en la torre. Con más de un piso es el castillo del final: torres y almenas. */
+export function drawMunicipalidad(scene: Phaser.Scene, doorX: number, groundY: number, floors = 1) {
+  const g = scene.add.graphics()
+  const [wall, shade, glass] = [0xe9dfc7, 0xc4b591, 0x4a6f9c]
+  const height = 64 + (floors - 1) * FLOOR_H
+  const [left, top] = [doorX - 48, groundY - height]
+  const battlements = (x: number, y: number, w: number) => {
+    g.fillStyle(wall)
+    for (let i = 0; i + 5 <= w; i += 9) g.fillRect(x + i, y - 5, 5, 5)
+  }
+  // Torre con el reloj, que marca la hora de entrada.
+  g.fillStyle(wall).fillRect(doorX - 14, top - 24, 28, 24)
+  g.fillStyle(shade).fillRect(doorX - 16, top - 26, 32, 3)
+  g.fillStyle(0xffffff).fillRect(doorX - 6, top - 19, 12, 12)
+  g.fillStyle(0x1a1020).fillRect(doorX - 1, top - 17, 2, 5).fillRect(doorX - 3, top - 13, 2, 2).fillRect(doorX - 5, top - 11, 2, 2)
+  // Edificio, cornisa y escalón.
+  g.fillStyle(wall).fillRect(left, top, 96, height)
+  if (floors > 1) {
+    battlements(doorX - 16, top - 26, 32)
+    battlements(left, top, 96)
+    for (const x of [left - 18, left + 92]) {
+      g.fillStyle(wall).fillRect(x, top - 14, 22, height + 14)
+      battlements(x, top - 14, 23)
+      g.fillStyle(shade).fillRect(x, top - 14, 22, 3).fillRect(x, groundY - 4, 22, 4)
+      g.fillStyle(glass)
+      for (let y = top; y < groundY - 24; y += FLOOR_H) g.fillRect(x + 8, y, 6, 12)
+    }
+  }
+  g.fillStyle(shade).fillRect(left - 3, top, 102, 4).fillRect(left - 3, groundY - 4, 102, 4)
+  g.fillStyle(0x6d3d11).fillRect(doorX - 8, groundY - 30, 16, 30)
+  g.fillStyle(glass)
+  for (const x of [-40, -24, 16, 32]) {
+    for (let f = 0; f < floors; f++) g.fillRect(doorX + x, groundY - 38 - f * FLOOR_H - (f ? 14 : 0), 8, 16)
+  }
+  scene.add.text(doorX, groundY - 51, 'MUNICIPALIDAD', { fontFamily: SMALL_FONT, fontSize: '8px', color: '#1a1020' }).setOrigin(0.5)
+}

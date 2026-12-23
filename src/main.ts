@@ -3,7 +3,7 @@ import '@fontsource/tiny5'
 import * as Phaser from 'phaser'
 import { clockText, isLate } from './clock'
 import { CHECKPOINTS, LEVEL, TILE, Tile } from './level'
-import { BUS_H, BUS_W, FONT, SMALL_FONT, createArt } from './art'
+import { BUS_H, BUS_W, FONT, SMALL_FONT, createArt, drawMunicipalidad } from './art'
 import { TitleScene } from './title'
 import { setupTouch, takeJump, touch } from './touch'
 
@@ -123,6 +123,8 @@ class GameScene extends Phaser.Scene {
   private cafeUntil = 0
   private hurtUntil = 0
   private goalX = 0
+  private doorX = 0
+  private flag!: Phaser.GameObjects.Container
   private spawnX = SPAWN_X
   // Vidas y hora sobreviven al reinicio de escena: caerse cuesta una vida y el tiempo perdido.
   private lives = LIVES
@@ -170,10 +172,14 @@ class GameScene extends Phaser.Scene {
     this.ground = map.createLayer(0, map.addTilesetImage('tiles')!, 0, 0) as Phaser.Tilemaps.TilemapLayer
     this.ground.setCollision([Tile.ground, Tile.prize, Tile.used, Tile.road, Tile.lane])
 
-    // Parada provisoria: el final del nivel.
-    this.makePlaceholder('stop', 4, 40, 0xffd23e)
-    this.goalX = map.widthInPixels - 3 * TILE
-    this.add.image(this.goalX, 13 * TILE, 'stop').setOrigin(0.5, 1)
+    // El final: el mástil y, atrás, la municipalidad.
+    this.goalX = map.widthInPixels - 19 * TILE
+    this.doorX = map.widthInPixels - 7.5 * TILE
+    drawMunicipalidad(this, this.doorX, ROAD_Y, 2)
+    this.add.rectangle(this.goalX, ROAD_Y, 3, 88, 0xd5d9e2).setOrigin(0.5, 1)
+    this.add.circle(this.goalX, ROAD_Y - 89, 3, 0xffd23e)
+    const stripes = [-4, 0, 4].map((y) => this.add.rectangle(0, y, 20, 4, y ? 0x9fd0f5 : 0xffffff))
+    this.flag = this.add.container(this.goalX + 12, ROAD_Y - 12, [...stripes, this.add.rectangle(0, 0, 3, 3, 0xffd23e)])
 
     this.player = this.physics.add.sprite(this.spawnX, 180, 'player', 'idle')
     // Más angosto que el dibujo: el pelo y los pies no chocan.
@@ -303,7 +309,7 @@ class GameScene extends Phaser.Scene {
 
     if (this.player.x >= this.goalX) {
       const late = isLate(clockMs)
-      this.end(`LLEGASTE ${clockText(clockMs)}`, late ? 'TARDE:\nCHAU PRESENTISMO' : 'PRESENTISMO\nCOBRADO')
+      this.arrive(late, () => this.end(`LLEGASTE ${clockText(clockMs)}`, late ? 'TARDE:\nCHAU PRESENTISMO' : 'PRESENTISMO\nCOBRADO'))
     } else if (this.player.y > LEVEL.length * TILE + 32) {
       const passed = CHECKPOINTS.map((c) => c * TILE + 8).filter((x) => x <= this.player.x)
       this.spawnX = passed.at(-1) ?? SPAWN_X
@@ -729,13 +735,40 @@ class GameScene extends Phaser.Scene {
     this.player.setVelocityX(0)
   }
 
+  /** Se iza la bandera, ella camina hasta la puerta, entra y ficha. */
+  private arrive(late: boolean, done: () => void) {
+    if (this.taps) this.endNube()
+    this.endedAt = Infinity // ya no se juega, y todavía no se puede reiniciar
+    this.physics.pause()
+    this.slurp.setVisible(false)
+    this.cafeLabel.setVisible(false)
+    this.player.setAlpha(1).setFlipX(false).anims.timeScale = 1
+    this.tweens.add({ targets: this.flag, y: ROAD_Y - 80, duration: 900 })
+    const feet = ROAD_Y - 12
+    this.tweens.chain({
+      targets: this.player,
+      tweens: [
+        { y: feet, duration: Math.max(1, (feet - this.player.y) * 5) },
+        { x: this.doorX, duration: (this.doorX - this.player.x) * 10, onStart: () => this.player.anims.play('run', true) },
+      ],
+      onComplete: () => {
+        this.player.setVisible(false)
+        const cloud = this.addCloud(this.doorX, ROAD_Y - 46, late ? '¿OTRA VEZ TARDE?' : '¡FICHÓ!')
+        this.time.delayedCall(1100, () => {
+          this.popCloud(cloud)
+          done()
+        })
+      },
+    })
+  }
+
   private end(title: string, detail: string) {
     this.endedAt = this.time.now
     this.player.setAlpha(1)
     this.physics.pause()
     this.player.anims.stop()
     this.add
-      .text(128, 100, [title, detail, 'SALTO: OTRA VEZ'].filter(Boolean).join('\n\n'), {
+      .text(128, 68, [title, detail, 'SALTO: OTRA VEZ'].filter(Boolean).join('\n\n'), {
         fontFamily: FONT, fontSize: '8px', color: '#ffffff', backgroundColor: '#000000',
         align: 'center', lineSpacing: 4, padding: { x: 12, y: 12 },
       })
@@ -751,15 +784,6 @@ class GameScene extends Phaser.Scene {
     this.spawnX = SPAWN_X
     this.endedAt = null
     this.scene.restart()
-  }
-
-  private makePlaceholder(key: string, w: number, h: number, color: number) {
-    if (this.textures.exists(key)) return
-    const g = this.make.graphics({}, false)
-    g.fillStyle(color).fillRect(0, 0, w, h)
-    g.lineStyle(1, 0x000000, 0.4).strokeRect(0.5, 0.5, w - 1, h - 1)
-    g.generateTexture(key, w, h)
-    g.destroy()
   }
 }
 
