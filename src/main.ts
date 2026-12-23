@@ -57,6 +57,15 @@ const BUS_CHASE_PX = 740 // lo que recorre hasta salir de la pantalla si ella va
 const SPAWN_X = CHECKPOINTS[0] * TILE + 8
 const roadAt = (x: number) => LEVEL[13][Math.floor(x / TILE)] === '='
 
+const CUCA_RANGE = 150
+const CUCA_SPEED = 80
+const CUCA_FLIP_MS = 3000 // pisada queda panza arriba, y después sigue como si nada
+const CUCA_WARN_MS = 600 // quieta y moviendo las antenas, antes de volar
+const CUCA_FLY_UP = 180
+const CUCA_FLY_GRAVITY = 300
+
+const SILLA_MS = 1500 // lo que aguanta con ella arriba
+
 const HURT_MS = 1500 // después de un golpe no le pueden pegar de nuevo
 
 const YERBAS_PER_LIFE = 10
@@ -74,11 +83,28 @@ interface Vecino {
   shouts: number
 }
 
+interface Cucaracha {
+  sprite: Phaser.Physics.Arcade.Sprite
+  dir: number // -1, 1, o 0 si está frenada
+  nextAt: number // cuándo cambia de idea
+  flyAt: number | null
+  flying: boolean
+  flippedUntil: number // 0 = está de pie
+}
+
+interface Silla {
+  sprite: Phaser.Physics.Arcade.Sprite
+  worn: number // ms que la usó; al llegar a SILLA_MS se parte
+  forever: boolean // la de NO USAR es la única que no se rompe
+}
+
 class GameScene extends Phaser.Scene {
   private player!: Phaser.Physics.Arcade.Sprite
   private keys!: Record<'left' | 'right' | 'a' | 'd' | 'up' | 'w' | 'space', Phaser.Input.Keyboard.Key>
   private ground!: Phaser.Tilemaps.TilemapLayer
   private vecinos: Vecino[] = []
+  private cucas: Cucaracha[] = []
+  private sillas: Silla[] = []
   private palas!: Phaser.Physics.Arcade.Group
   private buses!: Phaser.Physics.Arcade.Group
   private bus: Phaser.Physics.Arcade.Sprite | null = null
@@ -178,6 +204,15 @@ class GameScene extends Phaser.Scene {
       [...row].flatMap((c, x) => (c === 'v' || c === 'r' ? [this.addVecino(c === 'v' ? 'vecino' : 'companero', (x + 0.5) * TILE, (y + 1) * TILE)] : [])),
     )
 
+    this.cucas = []
+    this.sillas = []
+    LEVEL.forEach((row, y) =>
+      [...row].forEach((c, x) => {
+        if (c === 'k') this.addCuca((x + 0.5) * TILE, (y + 1) * TILE)
+        if (c === 's' || c === 'n') this.addSilla((x + 0.5) * TILE, (y + 1) * TILE, c === 'n')
+      }),
+    )
+
     LEVEL.forEach((row, y) =>
       [...row].forEach((c, x) => {
         if (c !== 'y') return
@@ -262,6 +297,8 @@ class GameScene extends Phaser.Scene {
 
     this.player.setAlpha(this.elapsed < this.hurtUntil && Math.floor(this.elapsed / 80) % 2 ? 0.3 : 1)
     this.vecinos.forEach((p) => this.updateVecino(p))
+    this.cucas.forEach((c) => this.updateCuca(c))
+    this.sillas.forEach((s) => this.updateSilla(s, delta))
     this.updateBus()
 
     if (this.player.x >= this.goalX) {
@@ -301,6 +338,117 @@ class GameScene extends Phaser.Scene {
     p.stunnedUntil = this.elapsed + VECINO_STUN_MS
     p.sprite.setFrame('sentado')
     p.shout = this.addCloud(p.sprite.x, p.sprite.y - 21, p.kind === 'vecino' ? '...' : 'JAJAJA')
+  }
+
+  private addCuca(x: number, bottom: number) {
+    const sprite = this.physics.add.sprite(x, bottom - 4, 'cucaracha', 'runA')
+    sprite.body.setSize(10, 6).setOffset(1, 2)
+    this.physics.add.collider(sprite, this.ground)
+    const cuca: Cucaracha = { sprite, dir: 0, nextAt: 0, flyAt: null, flying: false, flippedUntil: 0 }
+    this.physics.add.overlap(this.player, sprite, () => this.touchCuca(cuca))
+    this.cucas.push(cuca)
+  }
+
+  private touchCuca(c: Cucaracha) {
+    if (c.flippedUntil || this.taps || this.endedAt !== null) return
+    const body = this.player.body as Phaser.Physics.Arcade.Body
+    // Es tan bajita que los pies pueden tocar el piso en el mismo paso: importa de dónde venía.
+    const fromAbove = body.velocity.y >= 0 && body.prev.y + body.height <= c.sprite.body!.position.y + 4
+    if (!fromAbove) {
+      this.hurt()
+      return
+    }
+    this.player.setVelocityY(-STOMP_BOUNCE)
+    c.flippedUntil = this.elapsed + CUCA_FLIP_MS
+    c.flyAt = null
+    c.flying = false
+    c.sprite.setVelocity(0, 0).setGravityY(0).setFrame('panza')
+  }
+
+  /** Corre a los tirones, casi siempre hacia ella; cada tanto vuela. No se muere nunca. */
+  private updateCuca(c: Cucaracha) {
+    const { sprite } = c
+    if (!sprite.active) return
+    const body = sprite.body as Phaser.Physics.Arcade.Body
+    if (sprite.y > LEVEL.length * TILE + 32) {
+      sprite.disableBody(true, true)
+      return
+    }
+    if (c.flippedUntil) {
+      if (this.elapsed < c.flippedUntil) return
+      c.flippedUntil = 0
+      c.nextAt = this.elapsed + 300
+      c.dir = 0
+      sprite.setFrame('runA').setVelocityY(-80)
+    }
+    if (c.flying) {
+      if (!body.blocked.down || body.velocity.y < 0) return
+      c.flying = false
+      c.dir = 0
+      c.nextAt = this.elapsed + 500
+      sprite.setGravityY(0).setFrame('runA')
+    }
+    const dx = this.player.x - sprite.x
+    if (c.flyAt !== null) {
+      sprite.setVelocityX(0).setFrame(Math.floor(this.elapsed / 60) % 2 ? 'vuela' : 'runA')
+      if (this.elapsed < c.flyAt) return
+      c.flyAt = null
+      c.flying = true
+      sprite.setFrame('vuela').setFlipX(dx < 0).setGravityY(CUCA_FLY_GRAVITY - GRAVITY).setVelocity(dx < 0 ? -CUCA_SPEED : CUCA_SPEED, -CUCA_FLY_UP)
+      return
+    }
+    if (Math.abs(dx) > CUCA_RANGE) {
+      sprite.setVelocityX(0)
+      return
+    }
+    if (this.elapsed >= c.nextAt) {
+      const toHer = Math.random() < 0.7 ? Math.sign(dx) : -Math.sign(dx)
+      if (c.dir) {
+        c.dir = 0
+        c.nextAt = this.elapsed + Phaser.Math.Between(150, 450)
+      } else if (Math.random() < 0.2) {
+        c.flyAt = this.elapsed + CUCA_WARN_MS
+        this.floatText('¡VUELA!', '#ffffff')
+        return
+      } else {
+        c.dir = toHer || 1
+        c.nextAt = this.elapsed + Phaser.Math.Between(300, 800)
+      }
+    }
+    // Pega la vuelta en las paredes y en el borde de los pozos.
+    const edge = body.blocked.down && !this.ground.getTileAtWorldXY(sprite.x + c.dir * 8, body.bottom + 4)
+    if (edge || (c.dir < 0 && body.blocked.left) || (c.dir > 0 && body.blocked.right)) c.dir = -c.dir
+    sprite.setVelocityX(c.dir * CUCA_SPEED)
+    if (!c.dir) return
+    sprite.setFlipX(c.dir < 0).setFrame(Math.floor(this.elapsed / 70) % 2 ? 'runA' : 'runB')
+  }
+
+  private addSilla(x: number, bottom: number, forever: boolean) {
+    const sprite = this.physics.add.staticSprite(x, bottom - 10, 'silla', 'sana').setDepth(-1)
+    sprite.body.setSize(16, 4).setOffset(1, 8)
+    // Solo sostiene de arriba: por la vereda se pasa por delante.
+    this.physics.add.collider(this.player, sprite, undefined, () => {
+      const body = this.player.body as Phaser.Physics.Arcade.Body
+      return body.velocity.y >= 0 && body.bottom <= sprite.body.position.y + 8
+    })
+    if (forever) this.add.text(x, bottom - 21, 'NO USAR', { fontFamily: SMALL_FONT, fontSize: '8px', color: '#b5424a', backgroundColor: '#ffffff', padding: { x: 2, y: 0 } }).setOrigin(0.5, 1).setDepth(-1)
+    this.sillas.push({ sprite, worn: 0, forever })
+  }
+
+  private updateSilla(s: Silla, delta: number) {
+    if (s.forever || s.worn >= SILLA_MS) return
+    const body = this.player.body as Phaser.Physics.Arcade.Body
+    const seat = s.sprite.body as Phaser.Physics.Arcade.StaticBody
+    if (!body.touching.down || Math.abs(body.bottom - seat.position.y) > 2 || body.right <= seat.left || body.left >= seat.right) return
+    s.worn += delta
+    if (s.worn < SILLA_MS) {
+      s.sprite.setFrame('abierta')
+      return
+    }
+    seat.enable = false
+    s.sprite.setFrame('rota')
+    const crac = this.addCloud(s.sprite.x, s.sprite.y - 38, '¡CRAC!')
+    this.time.delayedCall(900, () => this.popCloud(crac))
   }
 
   private isOnRoof(bus: Phaser.Physics.Arcade.Sprite) {

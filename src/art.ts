@@ -325,6 +325,120 @@ const CELU = [
   'kkkkkk',
 ]
 
+// La cucaracha de la oficina, 14x8.
+const CUCARACHA = {
+  runA: [
+    '...........k..',
+    '............k.',
+    '..XXXXXXX.k...',
+    '.XNNNNNNNXX...',
+    'XNNoNNoNNNkX..',
+    '.XXXXXXXXXX...',
+    '..k..k..k.....',
+    '.k..k..k......',
+  ],
+  runB: [
+    '...........k..',
+    '............k.',
+    '..XXXXXXX.k...',
+    '.XNNNNNNNXX...',
+    'XNNoNNoNNNkX..',
+    '.XXXXXXXXXX...',
+    '...k..k..k....',
+    '...k...k..k...',
+  ],
+  panza: [
+    '..............',
+    '..............',
+    '..k..k..k.....',
+    '...k..k..k....',
+    '.XXXXXXXXXX...',
+    'XooooooooXkX..',
+    '.XNNNNNNNXX.k.',
+    '..XXXXXXX.....',
+  ],
+  vuela: [
+    '..bbb..bbb.k..',
+    '...bbbbbb...k.',
+    '..XXbbbXX.k...',
+    '.XNNNNNNNXX...',
+    'XNNoNNoNNNkX..',
+    '.XXXXXXXXXX...',
+    '..k..k..k.....',
+    '..............',
+  ],
+}
+
+// La silla de plástico blanca, 18x20: el asiento está a 12 del piso.
+const SILLA = {
+  sana: [
+    '...zzzzzzzzzzzz...',
+    '..zzzzzzzzzzzzzz..',
+    '..zzZzzZzzZzzZzz..',
+    '..zzZzzZzzZzzZzz..',
+    '..zzZzzZzzZzzZzz..',
+    '..zzZzzZzzZzzZzz..',
+    '..zzZzzZzzZzzZzz..',
+    '..zzzzzzzzzzzzzz..',
+    '.zzzzzzzzzzzzzzzz.',
+    '.ZZZZZZZZZZZZZZZZ.',
+    '..zz..........zz..',
+    '..zz..........zz..',
+    '..zz..........zz..',
+    '..zz..........zz..',
+    '..zz..........zz..',
+    '..zz..........zz..',
+    '..zz..........zz..',
+    '..zz..........zz..',
+    '..zz..........zz..',
+    '..zz..........zz..',
+  ],
+  abierta: [
+    '...zzzzzzzzzzzz...',
+    '..zzzzzzzzzzzzzz..',
+    '..zzZzzZzzZzzZzz..',
+    '..zzZzzZzzZzzZzz..',
+    '..zzZzzZzzZzzZzz..',
+    '..zzZzzZzzZzzZzz..',
+    '..zzZzzZzzZzzZzz..',
+    '..zzzzzzzzzzzzzz..',
+    '.zzzzzzzzzzzzzzzz.',
+    '.ZZZZZZZZZZZZZZZZ.',
+    '..zz..........zz..',
+    '..zz..........zz..',
+    '..zz..........zz..',
+    '.zz............zz.',
+    '.zz............zz.',
+    '.zz............zz.',
+    'zz..............zz',
+    'zz..............zz',
+    'zz..............zz',
+    'zz..............zz',
+  ],
+  rota: [
+    '..................',
+    '..................',
+    '..................',
+    '..................',
+    '..................',
+    '..................',
+    '..................',
+    '..................',
+    '..................',
+    '..................',
+    '..................',
+    '..................',
+    '..................',
+    '......zzzzz.......',
+    '.zz..zzZzzZzz.....',
+    '..zzzzZzzZzzz...z.',
+    'zzzzzzzzzzzzzz.zz.',
+    '.ZZzzZZZZZZzzzzz..',
+    'zz.zzz.....zzz.zz.',
+    'zzz...zzzz....zzzz',
+  ],
+}
+
 const PALA = [
   '..cccc..',
   '..c..c..',
@@ -436,6 +550,8 @@ export function createArt(scene: Phaser.Scene) {
   makeBus(scene)
   makeTexture(scene, 'companero', { quieto: COMPANERO_QUIETO, grita: COMPANERO_TIRA, sentado: COMPANERO_QUIETO })
   makeTexture(scene, 'celu', { celu: CELU })
+  makeTexture(scene, 'cucaracha', CUCARACHA)
+  makeTexture(scene, 'silla', SILLA)
   makeTexture(scene, 'pala', { pala: PALA })
   makeTexture(scene, 'yerba', { yerba: YERBA })
   makeTexture(scene, 'items', { mate: MATE, cafe: CAFE })
