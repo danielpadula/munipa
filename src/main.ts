@@ -1,5 +1,6 @@
 import * as Phaser from 'phaser'
 import { LEVEL, TILE } from './level'
+import { createPlayerArt } from './player'
 
 // Perillas del movimiento: acá se ajusta cómo se siente el juego.
 const GRAVITY = 900
@@ -27,7 +28,7 @@ class GameScene extends Phaser.Scene {
     this.lastJumpPress = -Infinity
 
     this.makePlaceholder('tile', TILE, TILE, 0xb5651d)
-    this.makePlaceholder('player', 12, 16, 0x2255cc)
+    createPlayerArt(this)
 
     const map = this.make.tilemap({
       data: LEVEL.map((row) => [...row].map((c) => (c === '#' ? 0 : -1))),
@@ -37,7 +38,9 @@ class GameScene extends Phaser.Scene {
     const ground = map.createLayer(0, map.addTilesetImage('tile')!, 0, 0)!
     ground.setCollision(0)
 
-    this.player = this.physics.add.sprite(40, 180, 'player')
+    this.player = this.physics.add.sprite(40, 180, 'player', 'idle')
+    // Más angosto que el dibujo: el pelo y los pies no chocan.
+    this.player.body!.setSize(8, 22).setOffset(4, 2)
     this.player.setCollideWorldBounds(true)
     this.player.setMaxVelocity(RUN_SPEED, 400)
     this.player.setDragX(FRICTION)
@@ -72,6 +75,13 @@ class GameScene extends Phaser.Scene {
     }
     if (jumpKeys.map((k) => Phaser.Input.Keyboard.JustUp(k)).some(Boolean) && body.velocity.y < 0) {
       this.player.setVelocityY(body.velocity.y * JUMP_CUT)
+    }
+
+    if (body.blocked.down && dir) {
+      this.player.anims.play('run', true)
+    } else {
+      this.player.anims.stop()
+      this.player.setFrame(body.blocked.down ? 'idle' : 'jump')
     }
 
     if (this.player.y > LEVEL.length * TILE + 32) this.scene.restart()
