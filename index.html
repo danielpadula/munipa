@@ -2,13 +2,39 @@
 <html lang="es">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Munipa</title>
     <style>
-      html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+      html, body { margin: 0; height: 100dvh; background: #000; overflow: hidden; touch-action: none; }
+
+      #controls { display: none; --b: clamp(56px, 17vmin, 96px); }
+      @media (pointer: coarse) { #controls { display: block; } }
+      #pad, #jump {
+        position: fixed; z-index: 1; bottom: calc(24px + env(safe-area-inset-bottom));
+        height: var(--b); touch-action: none;
+        user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+      }
+      #pad { left: calc(12px + env(safe-area-inset-left)); display: flex; gap: 4px; }
+      #jump { right: calc(16px + env(safe-area-inset-right)); }
+      #controls span {
+        display: grid; place-items: center; width: var(--b); height: var(--b); box-sizing: border-box;
+        border: 2px solid #fff8; border-radius: 14px; background: #fff3; pointer-events: none;
+      }
+      #jump span { border-radius: 50%; }
+      #controls svg { width: 45%; fill: #fffd; }
+      #pad[data-dir='left'] span:first-child, #pad[data-dir='right'] span:last-child, #jump[data-on] span { background: #fff9; }
     </style>
   </head>
   <body>
+    <div id="controls">
+      <div id="pad" role="group" aria-label="Moverse">
+        <span><svg viewBox="0 0 10 10"><path d="M8 0v10L1 5z" /></svg></span>
+        <span><svg viewBox="0 0 10 10"><path d="M2 0v10l7-5z" /></svg></span>
+      </div>
+      <div id="jump" role="button" aria-label="Saltar">
+        <span><svg viewBox="0 0 10 10"><path d="M0 8h10L5 1z" /></svg></span>
+      </div>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

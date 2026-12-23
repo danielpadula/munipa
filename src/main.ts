@@ -2,8 +2,10 @@ import '@fontsource/press-start-2p'
 import '@fontsource/tiny5'
 import * as Phaser from 'phaser'
 import { clockText, isLate } from './clock'
-import { LEVEL, TILE, Tile } from './level'
-import { createArt } from './art'
+import { CHECKPOINTS, LEVEL, TILE, Tile } from './level'
+import { BUS_H, BUS_W, FONT, SMALL_FONT, createArt } from './art'
+import { TitleScene } from './title'
+import { setupTouch, takeJump, touch } from './touch'
 
 // Perillas del movimiento: acá se ajusta cómo se siente el juego.
 const GRAVITY = 900
@@ -25,18 +27,45 @@ const VECINO_WARN_MS = 700 // grita, y recién después tira
 const VECINO_REST_MS = 1300
 const PALA_UP = 200 // más alto choca contra los ladrillos de arriba
 const PALA_MAX_X = 200
-const SHOUTS = ['¡AGARRÁ LA PALA!', '¡ÑOQUIS!', '¡CON LA MÍA!']
+const SHOUTS = {
+  vecino: ['¡AGARRÁ LA PALA!', '¡ÑOQUIS!', '¡CON LA MÍA!'],
+  companero: ['¡MIRÁ ESTE!', 'TE MANDO UNO', '¡NO SABÉS ESTE!'],
+}
+
+const CELU_SPEED = 150 // va derecho: se esquiva saltando
+const NUBE_TAPS = 5 // toques de salto para bajar de la nube
+const NUBE_MAX_MS = 8000
+const NUBE_SPEED = 25 // lo que logran las flechas: poco
+const NUBE_WOBBLE = 70 // lo que se va sola para cualquier lado
+const NUBE_LAG_MS = 450 // cuánto tarda en hacerte caso
+const NUBE_FEET_Y = 132 // flota apenas por encima de los ladrillos
+const NUBE_CLOCK = 3 // el reloj corre al triple
+const NUBE_REST_MS = 2000 // al bajar, un rato sin que la vuelvan a enganchar
+const REELS = ['JAJAJA', 'UNO MÁS Y CORTO', 'MIRÁ ESTE', '5 MINUTITOS', 'OTRO MÁS', 'JAJ']
 const VECINO_STUN_MS = 4000 // si lo pisás, queda sentado y mudo
 const STOMP_BOUNCE = 220
+
+const BUS_SPEED = 230
+const BUS_WARN_MS = 1000 // bocinazo, y recién después aparece
+const BUS_REST_MS = 3000
+const BUS_GRIP = 0.9 // arriba del techo resbala un poco para atrás: hay que caminar para no caerse
+const BUS_RIDE_MS = 900 // desde que se sube hasta que pincha
+const BUS_BRAKE = 400
+const ROAD_Y = 13 * TILE
+const BUS_STOP_PX = 70 // lo que tarda en frenar cuando pincha
+const BUS_CHASE_PX = 740 // lo que recorre hasta salir de la pantalla si ella va corriendo
+const SPAWN_X = CHECKPOINTS[0] * TILE + 8
+const roadAt = (x: number) => LEVEL[13][Math.floor(x / TILE)] === '='
+
 const HURT_MS = 1500 // después de un golpe no le pueden pegar de nuevo
 
 const YERBAS_PER_LIFE = 10
 const LIVES = 3
-const FONT = '"Press Start 2P"'
-const SMALL_FONT = 'Tiny5' // 5 píxeles de alto, para los gritos
 const END_DELAY_MS = 500 // para no saltear el cartel final si venía apretando salto
 
+/** El que tira cosas: el vecino, palas; el compañero, celulares con reels. */
 interface Vecino {
+  kind: keyof typeof SHOUTS
   sprite: Phaser.Physics.Arcade.Sprite
   shout: Phaser.GameObjects.Container | null
   throwAt: number | null // en tiempo de `elapsed`; null = no está por tirar
@@ -51,6 +80,13 @@ class GameScene extends Phaser.Scene {
   private ground!: Phaser.Tilemaps.TilemapLayer
   private vecinos: Vecino[] = []
   private palas!: Phaser.Physics.Arcade.Group
+  private buses!: Phaser.Physics.Arcade.Group
+  private bus: Phaser.Physics.Arcade.Sprite | null = null
+  private boardedAt: number | null = null
+  private busBroken = false
+  private busCloud: Phaser.GameObjects.Container | null = null
+  private honk: Phaser.GameObjects.Container | null = null
+  private busAt = 0 // en tiempo de `elapsed`: próximo bocinazo o, si ya sonó, la llegada
   private yerbaHud!: Phaser.GameObjects.Text
   private hud!: Phaser.GameObjects.Text
   private clock!: Phaser.GameObjects.Text
@@ -61,10 +97,20 @@ class GameScene extends Phaser.Scene {
   private cafeUntil = 0
   private hurtUntil = 0
   private goalX = 0
+  private spawnX = SPAWN_X
   // Vidas y hora sobreviven al reinicio de escena: caerse cuesta una vida y el tiempo perdido.
   private lives = LIVES
   private yerbas = 0
   private elapsed = 0
+  private lost = 0 // minutos de más que se fueron mirando reels, en ms
+  private taps = 0 // toques que faltan para bajar de la nube; 0 = no está colgada
+  private nube: Phaser.GameObjects.Container | null = null
+  private nubeUntil = 0
+  private nubeVx = 0
+  private nextReel = 0
+  private reels = 0
+  private celus!: Phaser.Physics.Arcade.Group
+  private nubeHint!: Phaser.GameObjects.Text
   private endedAt: number | null = null
   private lastGrounded = -Infinity
   private lastJumpPress = -Infinity
@@ -80,23 +126,30 @@ class GameScene extends Phaser.Scene {
     this.mateUntil = 0
     this.cafeUntil = 0
     this.hurtUntil = 0
+    this.taps = 0
+    this.nube = null
+    this.nubeUntil = 0
+    this.bus = null
+    this.honk = null
+    this.busAt = 0
+    this.busCloud = null
 
     createArt(this)
 
     const map = this.make.tilemap({
-      data: LEVEL.map((row) => [...row].map((c) => (c === '#' ? Tile.ground : c === 'm' || c === 'c' ? Tile.prize : Tile.empty))),
+      data: LEVEL.map((row, y) => [...row].map((c) => (c === '#' ? Tile.ground : c === '=' ? (LEVEL[y - 1].includes('=') ? Tile.lane : Tile.road) : c === 'm' || c === 'c' ? Tile.prize : Tile.empty))),
       tileWidth: TILE,
       tileHeight: TILE,
     })
     this.ground = map.createLayer(0, map.addTilesetImage('tiles')!, 0, 0) as Phaser.Tilemaps.TilemapLayer
-    this.ground.setCollision([Tile.ground, Tile.prize, Tile.used])
+    this.ground.setCollision([Tile.ground, Tile.prize, Tile.used, Tile.road, Tile.lane])
 
     // Parada provisoria: el final del nivel.
     this.makePlaceholder('stop', 4, 40, 0xffd23e)
     this.goalX = map.widthInPixels - 3 * TILE
     this.add.image(this.goalX, 13 * TILE, 'stop').setOrigin(0.5, 1)
 
-    this.player = this.physics.add.sprite(40, 180, 'player', 'idle')
+    this.player = this.physics.add.sprite(this.spawnX, 180, 'player', 'idle')
     // Más angosto que el dibujo: el pelo y los pies no chocan.
     this.player.body!.setSize(8, 22).setOffset(4, 2)
     this.player.setCollideWorldBounds(true)
@@ -109,8 +162,20 @@ class GameScene extends Phaser.Scene {
     this.physics.add.overlap(this.player, this.palas, (_player, pala) => {
       if (this.hurt()) (pala as Phaser.Physics.Arcade.Sprite).destroy()
     })
+    this.celus = this.physics.add.group({ allowGravity: false })
+    this.physics.add.collider(this.celus, this.ground, (celu) => celu.destroy())
+    this.physics.add.overlap(this.player, this.celus, (_player, celu) => {
+      if (this.startNube()) (celu as Phaser.Physics.Arcade.Sprite).destroy()
+    })
+
+    // Al bondi se le puede caer en el techo, y te lleva. De cualquier otro lado, te atropella.
+    this.buses = this.physics.add.group({ allowGravity: false, immovable: true, frictionX: BUS_GRIP })
+    this.physics.add.collider(this.player, this.buses, undefined, (_player, bus) => this.isOnRoof(bus as Phaser.Physics.Arcade.Sprite))
+    this.physics.add.overlap(this.player, this.buses, (_player, bus) => {
+      if (!this.busBroken && !this.isOnRoof(bus as Phaser.Physics.Arcade.Sprite)) this.hurt()
+    })
     this.vecinos = LEVEL.flatMap((row, y) =>
-      [...row].flatMap((c, x) => (c === 'v' ? [this.addVecino((x + 0.5) * TILE, (y + 1) * TILE)] : [])),
+      [...row].flatMap((c, x) => (c === 'v' || c === 'r' ? [this.addVecino(c === 'v' ? 'vecino' : 'companero', (x + 0.5) * TILE, (y + 1) * TILE)] : [])),
     )
 
     LEVEL.forEach((row, y) =>
@@ -134,6 +199,7 @@ class GameScene extends Phaser.Scene {
 
     this.cafeLabel = this.add.text(128, 8, 'CAFE!', style).setOrigin(0.5, 0).setScrollFactor(0).setVisible(false)
 
+    this.nubeHint = this.add.text(128, 48, '¡APRETÁ SALTO!', style).setOrigin(0.5).setScrollFactor(0).setVisible(false)
     this.slurp = this.add.text(0, 0, 'FRRRR', style).setOrigin(0.5, 1).setVisible(false)
 
     this.keys = this.input.keyboard!.addKeys({
@@ -146,15 +212,24 @@ class GameScene extends Phaser.Scene {
     const jumpKeys = [up, w, space]
     const body = this.player.body as Phaser.Physics.Arcade.Body
 
+    // map + some: JustDown consume el evento, hay que consultar todas las teclas.
+    const touchJump = takeJump()
+    const pressed = jumpKeys.map((k) => Phaser.Input.Keyboard.JustDown(k)).some(Boolean) || touchJump.pressed
+    const released = jumpKeys.map((k) => Phaser.Input.Keyboard.JustUp(k)).some(Boolean) || touchJump.released
+
     if (this.endedAt !== null) {
-      const pressed = jumpKeys.map((k) => Phaser.Input.Keyboard.JustDown(k)).some(Boolean)
       if (pressed && time - this.endedAt > END_DELAY_MS) this.newGame()
       return
     }
 
     this.elapsed += delta
-    this.clock.setText(clockText(this.elapsed)).setColor(isLate(this.elapsed) ? '#ff5555' : '#ffffff')
+    if (this.taps) this.lost += delta * (NUBE_CLOCK - 1)
+    const clockMs = this.elapsed + this.lost
+    this.clock.setText(clockText(clockMs)).setColor(isLate(clockMs) ? '#ff5555' : this.taps ? '#ffd23e' : '#ffffff')
 
+    const wanted = Number(right.isDown || d.isDown || touch.right) - Number(left.isDown || a.isDown || touch.left)
+    if (this.taps) this.updateNube(pressed, wanted, delta)
+    const flying = this.taps > 0
     const drinking = this.elapsed < this.mateUntil
     // El ruidito de la bombilla al terminar.
     this.slurp.setPosition(this.player.x, this.player.y - 10).setVisible(drinking && this.mateUntil - this.elapsed < 700)
@@ -163,19 +238,18 @@ class GameScene extends Phaser.Scene {
     this.player.setMaxVelocity(RUN_SPEED * boost, 400)
     this.player.anims.timeScale = boost
 
-    const dir = drinking ? 0 : Number(right.isDown || d.isDown) - Number(left.isDown || a.isDown)
+    const dir = drinking || flying ? 0 : wanted
     this.player.setAccelerationX(dir * ACCEL * boost)
     if (dir) this.player.setFlipX(dir < 0)
 
     if (body.blocked.down) this.lastGrounded = time
-    // map + some: JustDown consume el evento, hay que consultar todas las teclas.
-    if (jumpKeys.map((k) => Phaser.Input.Keyboard.JustDown(k)).some(Boolean) && !drinking) this.lastJumpPress = time
+    if (pressed && !drinking && !flying) this.lastJumpPress = time
 
     if (time - this.lastGrounded <= COYOTE_MS && time - this.lastJumpPress <= BUFFER_MS) {
       this.player.setVelocityY(-JUMP_SPEED)
       this.lastGrounded = this.lastJumpPress = -Infinity
     }
-    if (jumpKeys.map((k) => Phaser.Input.Keyboard.JustUp(k)).some(Boolean) && body.velocity.y < 0) {
+    if (released && !flying && body.velocity.y < 0) {
       this.player.setVelocityY(body.velocity.y * JUMP_CUT)
     }
 
@@ -183,43 +257,119 @@ class GameScene extends Phaser.Scene {
       this.player.anims.play('run', true)
     } else {
       this.player.anims.stop()
-      this.player.setFrame(!body.blocked.down ? 'jump' : drinking ? 'mate' : 'idle')
+      this.player.setFrame(flying ? 'celu' : !body.blocked.down ? 'jump' : drinking ? 'mate' : 'idle')
     }
 
     this.player.setAlpha(this.elapsed < this.hurtUntil && Math.floor(this.elapsed / 80) % 2 ? 0.3 : 1)
     this.vecinos.forEach((p) => this.updateVecino(p))
+    this.updateBus()
 
     if (this.player.x >= this.goalX) {
-      const late = isLate(this.elapsed)
-      this.end(`LLEGASTE ${clockText(this.elapsed)}`, late ? 'TARDE:\nCHAU PRESENTISMO' : 'PRESENTISMO\nCOBRADO')
+      const late = isLate(clockMs)
+      this.end(`LLEGASTE ${clockText(clockMs)}`, late ? 'TARDE:\nCHAU PRESENTISMO' : 'PRESENTISMO\nCOBRADO')
     } else if (this.player.y > LEVEL.length * TILE + 32) {
+      const passed = CHECKPOINTS.map((c) => c * TILE + 8).filter((x) => x <= this.player.x)
+      this.spawnX = passed.at(-1) ?? SPAWN_X
       if (this.loseLife()) this.scene.restart()
     }
   }
 
-  private addVecino(x: number, bottom: number): Vecino {
-    const sprite = this.physics.add.staticSprite(x, bottom - 12, 'vecino', 'quieto')
+  private addVecino(kind: Vecino['kind'], x: number, bottom: number): Vecino {
+    const sprite = this.physics.add.staticSprite(x, bottom - 12, kind, 'quieto')
     sprite.body.setSize(10, 20).setOffset(3, 4)
-    const vecino: Vecino = { sprite, shout: null, throwAt: null, restUntil: 0, stunnedUntil: 0, shouts: 0 }
+    const vecino: Vecino = { kind, sprite, shout: null, throwAt: null, restUntil: 0, stunnedUntil: 0, shouts: 0 }
     this.physics.add.overlap(this.player, sprite, () => this.touchVecino(vecino))
     return vecino
   }
 
-  /** Si le cae encima lo sienta; si lo toca de costado, pierde una vida. */
+  /** Si le cae encima lo sienta; si toca al vecino de costado, pierde una vida. El compañero ni se entera. */
   private touchVecino(p: Vecino) {
-    if (p.stunnedUntil || this.endedAt !== null) return
+    if (p.stunnedUntil || this.taps || this.endedAt !== null) return
     const body = this.player.body as Phaser.Physics.Arcade.Body
     const fromAbove = body.velocity.y > 0 && body.bottom - p.sprite.body!.position.y < 10
     if (!fromAbove) {
-      this.hurt()
+      if (p.kind === 'vecino') this.hurt()
       return
     }
     this.player.setVelocityY(-STOMP_BOUNCE)
+    this.stun(p)
+  }
+
+  private stun(p: Vecino) {
     this.hush(p)
     p.throwAt = null
     p.stunnedUntil = this.elapsed + VECINO_STUN_MS
     p.sprite.setFrame('sentado')
-    p.shout = this.addCloud(p.sprite.x, p.sprite.y - 21, '...')
+    p.shout = this.addCloud(p.sprite.x, p.sprite.y - 21, p.kind === 'vecino' ? '...' : 'JAJAJA')
+  }
+
+  private isOnRoof(bus: Phaser.Physics.Arcade.Sprite) {
+    const body = this.player.body as Phaser.Physics.Arcade.Body
+    return body.velocity.y >= 0 && body.bottom <= bus.body!.position.y + 10
+  }
+
+  private updateBus() {
+    const camera = this.cameras.main
+    if (this.bus) {
+      const bus = this.bus
+      // Al viejo también se lo lleva puesto.
+      for (const p of this.vecinos) {
+        if (!p.stunnedUntil && !this.busBroken && Math.abs(p.sprite.x - bus.x) < BUS_W / 2) this.stun(p)
+      }
+      this.updateFlatTyre(bus)
+      // Por la izquierda solo si está roto: el que anda nace justo en ese borde.
+      const leftBehind = this.busBroken && bus.x + BUS_W / 2 < camera.scrollX
+      if (leftBehind || bus.x - BUS_W / 2 > camera.scrollX + camera.width) {
+        if (this.busCloud) this.popCloud(this.busCloud)
+        this.busCloud = null
+        bus.destroy()
+        this.bus = null
+        this.busAt = this.elapsed + BUS_REST_MS
+      }
+      return
+    }
+    if (this.elapsed < this.busAt) return
+    // Solo donde la avenida alcanza para que cruce toda la pantalla.
+    const clear = roadAt(camera.scrollX) && roadAt(camera.scrollX + BUS_CHASE_PX)
+    if (!this.honk) {
+      if (!clear) return
+      this.honk = this.addCloud(28, ROAD_Y - 40, '¡PIIII!').setScrollFactor(0, 0, true)
+      this.busAt = this.elapsed + BUS_WARN_MS
+      return
+    }
+    this.popCloud(this.honk)
+    this.honk = null
+    if (!clear) return
+    this.bus = this.buses.create(camera.scrollX - BUS_W / 2, ROAD_Y - BUS_H / 2, 'bus') as Phaser.Physics.Arcade.Sprite
+    this.bus.setDepth(-1).setVelocityX(BUS_SPEED)
+    this.boardedAt = null
+    this.busBroken = false
+  }
+
+  /** Si ella se subió (o se acaba la avenida), pincha: la despide para adelante, frena y queda ahí de plataforma. */
+  private updateFlatTyre(bus: Phaser.Physics.Arcade.Sprite) {
+    const riding = this.player.body!.touching.down && this.isOnRoof(bus) && Math.abs(this.player.x - bus.x) < BUS_W / 2 + 4
+    if (riding && this.boardedAt === null) this.boardedAt = this.elapsed
+    const rode = this.boardedAt !== null && this.elapsed >= this.boardedAt + BUS_RIDE_MS
+    if (!this.busBroken && !rode && roadAt(bus.x + BUS_W / 2 + BUS_STOP_PX)) return
+
+    if (!this.busBroken) {
+      this.busBroken = true
+      bus.setDragX(BUS_BRAKE).setAngle(-3)
+      if (riding) this.player.setVelocity(RUN_SPEED, -STOMP_BOUNCE)
+      this.busCloud = this.addCloud(bus.x, ROAD_Y - BUS_H - 14, '¡PUM!')
+    } else if (this.busCloud && bus.body!.velocity.x === 0) {
+      this.popCloud(this.busCloud)
+      this.busCloud = null
+      const bye = this.addCloud(bus.x, ROAD_Y - BUS_H - 14, 'HASTA ACÁ LLEGAMOS')
+      this.time.delayedCall(2500, () => this.popCloud(bye))
+      this.time.addEvent({ delay: 250, repeat: 12, callback: () => this.addSmoke(bus.x - BUS_W / 2 + 4, ROAD_Y - 10) })
+    }
+  }
+
+  private addSmoke(x: number, y: number) {
+    const puff = this.add.circle(x, y, 3, 0x6b6b75).setDepth(-1)
+    this.tweens.add({ targets: puff, x: x - 14, y: y - 30, scale: 2, alpha: 0, duration: 900, onComplete: () => puff.destroy() })
   }
 
   private hush(p: Vecino) {
@@ -239,21 +389,88 @@ class GameScene extends Phaser.Scene {
     p.sprite.setFlipX(dx < 0)
     if (p.throwAt === null) {
       if (this.elapsed < p.restUntil || Math.abs(dx) > VECINO_RANGE) return
+      if (p.kind === 'companero' && (this.taps || this.elapsed < this.nubeUntil)) return
       p.throwAt = this.elapsed + VECINO_WARN_MS
-      p.shout = this.addCloud(p.sprite.x, p.sprite.y - 26, SHOUTS[p.shouts++ % SHOUTS.length])
+      p.shout = this.addCloud(p.sprite.x, p.sprite.y - 26, SHOUTS[p.kind][p.shouts++ % SHOUTS[p.kind].length])
     } else if (this.elapsed >= p.throwAt) {
       p.throwAt = null
       this.hush(p)
       p.restUntil = this.elapsed + VECINO_REST_MS
-      // Apunta a donde estás ahora: si te movés, no te pega.
-      const flightS = (2 * PALA_UP) / GRAVITY
-      const pala: Phaser.Physics.Arcade.Sprite = this.palas.create(p.sprite.x, p.sprite.y - 6, 'pala')
-      pala.setVelocity(Phaser.Math.Clamp(dx / flightS, -PALA_MAX_X, PALA_MAX_X), -PALA_UP)
-      pala.setAngularVelocity(dx < 0 ? -720 : 720)
-      pala.body!.setSize(8, 8)
-      this.time.delayedCall(3000, () => pala.destroy()) // por si cae en un pozo
+      if (p.kind === 'companero') this.throwCelu(p.sprite, dx)
+      else this.throwPala(p.sprite, dx)
     }
     p.sprite.setFrame(p.throwAt === null ? 'quieto' : 'grita')
+  }
+
+  private throwCelu(from: Phaser.Physics.Arcade.Sprite, dx: number) {
+    const celu: Phaser.Physics.Arcade.Sprite = this.celus.create(from.x, from.y + 2, 'celu')
+    celu.setVelocityX(dx < 0 ? -CELU_SPEED : CELU_SPEED)
+    this.time.delayedCall(1300, () => celu.destroy())
+  }
+
+  private throwPala(from: Phaser.Physics.Arcade.Sprite, dx: number) {
+    // Apunta a donde estás ahora: si te movés, no te pega.
+    const flightS = (2 * PALA_UP) / GRAVITY
+    const pala: Phaser.Physics.Arcade.Sprite = this.palas.create(from.x, from.y - 6, 'pala')
+    pala.setVelocity(Phaser.Math.Clamp(dx / flightS, -PALA_MAX_X, PALA_MAX_X), -PALA_UP)
+    pala.setAngularVelocity(dx < 0 ? -720 : 720)
+    pala.body!.setSize(8, 8)
+    this.time.delayedCall(3000, () => pala.destroy()) // por si cae en un pozo
+  }
+
+  /** La agarró un reel: se sube a la nube. Devuelve false si ahora no la pueden enganchar. */
+  private startNube() {
+    if (this.endedAt !== null || this.taps || this.elapsed < this.nubeUntil) return false
+    this.taps = NUBE_TAPS
+    this.nubeUntil = this.elapsed + NUBE_MAX_MS
+    this.nextReel = 0
+    this.nubeVx = 0
+    this.mateUntil = 0
+    this.lastJumpPress = -Infinity
+    ;(this.player.body as Phaser.Physics.Arcade.Body).setAllowGravity(false)
+    const puffs = [[-14, 4, 7], [-6, 8, 8], [4, 9, 8], [13, 5, 7], [-10, -2, 6], [10, -2, 6], [0, 2, 9]]
+    this.nube = this.add.container(this.player.x, this.player.y, puffs.map(([x, y, r]) => this.add.circle(x, y, r, 0xf4ecff))).setDepth(-1)
+    return true
+  }
+
+  /** Flota a los tumbos: las flechas influyen poco y tarde. Cada toque de salto achica la nube, hasta que explota. */
+  private updateNube(pressed: boolean, wanted: number, delta: number) {
+    if (pressed) this.taps--
+    if (this.taps <= 0 || this.elapsed >= this.nubeUntil) {
+      this.endNube()
+      return
+    }
+    const body = this.player.body as Phaser.Physics.Arcade.Body
+    const t = this.elapsed
+    // Dos ondas de ritmos distintos: se va para cualquier lado, pero sin saltos bruscos.
+    const wobble = (Math.sin(t / 190) + Math.sin(t / 430)) / 2
+    const targetVx = wanted * NUBE_SPEED + wobble * 2 * NUBE_WOBBLE
+    this.nubeVx += (targetVx - this.nubeVx) * Math.min(1, delta / NUBE_LAG_MS)
+    if (wanted) this.player.setFlipX(wanted < 0)
+    this.player.setAngle(wobble * 12)
+    const targetY = NUBE_FEET_Y + Math.sin(t / 300) * 5 + Math.sin(t / 170) * 3
+    this.player.setVelocity(this.nubeVx, Phaser.Math.Clamp((targetY - body.bottom) * 4, -90, 90))
+    this.nube!.setAngle(-wobble * 10).setPosition(this.player.x, this.player.y + 6).setScale(0.6 + 0.12 * this.taps)
+    this.nubeHint.setVisible(this.elapsed % 500 < 320)
+
+    if (this.elapsed < this.nextReel) return
+    this.nextReel = this.elapsed + 650
+    const side = this.reels % 2 ? 1 : -1
+    const reel = this.add
+      .text(this.player.x + side * 30, this.player.y - 12, REELS[this.reels++ % REELS.length], { fontFamily: SMALL_FONT, fontSize: '8px', color: '#ffffff', stroke: '#6b4fa0', strokeThickness: 2 })
+      .setOrigin(0.5)
+    this.tweens.add({ targets: reel, x: reel.x + side * 8, y: reel.y - 26, alpha: 0, duration: 1300, onComplete: () => reel.destroy() })
+  }
+
+  private endNube() {
+    this.taps = 0
+    this.nubeUntil = this.elapsed + NUBE_REST_MS
+    this.nubeHint.setVisible(false)
+    this.player.setAngle(0)
+    if (this.nube) this.popCloud(this.nube)
+    this.nube = null
+    ;(this.player.body as Phaser.Physics.Arcade.Body).setAllowGravity(true)
+    this.floatText('¿QUÉ HORA ES?', '#ffffff')
   }
 
   /** Un grito adentro de una nubecita. */
@@ -280,6 +497,7 @@ class GameScene extends Phaser.Scene {
   private hurt() {
     if (this.endedAt !== null || this.elapsed < this.hurtUntil) return false
     this.hurtUntil = this.elapsed + HURT_MS
+    if (this.taps) this.endNube() // un golpe la baja a la realidad
     this.floatText('-1 VIDA', '#ff5555')
     this.loseLife()
     return true
@@ -304,7 +522,7 @@ class GameScene extends Phaser.Scene {
   /** Si acaba de pegar con la cabeza en un bloque, lo sacude; si tenía premio, sale por arriba. */
   private headbutt() {
     const body = this.player.body as Phaser.Physics.Arcade.Body
-    if (!body.blocked.up) return
+    if (!body.blocked.up || this.taps) return
     // Primero el centro de la cabeza: si toca dos bloques, gana el que tiene encima, salvo que el otro tenga premio.
     const touched = [body.center.x, body.left, body.right - 1].map((x) => this.ground.getTileAtWorldXY(x, body.top - 2))
     const tile = touched.find((t) => t?.index === Tile.prize) ?? touched.find((t) => t)
@@ -381,6 +599,8 @@ class GameScene extends Phaser.Scene {
     this.lives = LIVES
     this.yerbas = 0
     this.elapsed = 0
+    this.lost = 0
+    this.spawnX = SPAWN_X
     this.endedAt = null
     this.scene.restart()
   }
@@ -398,6 +618,8 @@ class GameScene extends Phaser.Scene {
 // El texto se dibuja en el canvas: la fuente tiene que estar cargada antes. Si falla, usa la del sistema.
 await Promise.allSettled([FONT, SMALL_FONT].map((font) => document.fonts.load(`8px ${font}`)))
 
+setupTouch()
+
 const game = new Phaser.Game({
   type: Phaser.AUTO,
   width: 256,
@@ -406,7 +628,7 @@ const game = new Phaser.Game({
   backgroundColor: '#5c94fc',
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
   physics: { default: 'arcade', arcade: { gravity: { x: 0, y: GRAVITY } } },
-  scene: GameScene,
+  scene: [TitleScene, GameScene],
 })
 
 // Para inspeccionar desde la consola en desarrollo.

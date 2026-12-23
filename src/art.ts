@@ -2,6 +2,9 @@ import type * as Phaser from 'phaser'
 
 // Todo el arte, dibujado en ASCII: cada letra es un píxel. '.' = transparente.
 
+export const FONT = '"Press Start 2P"'
+export const SMALL_FONT = 'Tiny5' // 5 píxeles de alto, para los gritos
+
 const PALETTE: Record<string, string> = {
   h: '#3a2018', // pelo
   H: '#6e4028', // brillo del pelo
@@ -31,6 +34,11 @@ const PALETTE: Record<string, string> = {
   N: '#93431c', // ojotas
   X: '#6d3d11', // borde de los bloques
   u: '#8d6a4a', // bloque ya cabeceado
+  q: '#4b4d57', // asfalto
+  V: '#7df3ff', // pantalla del celular
+  i: '#a9c8ee', // camisa del compañero
+  I: '#7f9fc8', // sombra de la camisa
+  Q: '#8b8d97', // cordón
 }
 
 // La piba rolinga, 16x24, mirando a la derecha.
@@ -121,9 +129,20 @@ const MATE_SITTING = [
   '....JJJJJJJJJZZ.',
 ]
 
+// Colgada con el celu: la misma pose, con la pantalla en lugar del mate.
+const MATE_TO_CELU: Record<string, string> = {
+  '..hhhSssmmbb....': '..hhhSssmms.....',
+  '..hhh.SSss.gbg..': '..hhh.SSss.kkk..',
+  '..hhtttssttccc..': '..hhtttssttkVk..',
+  '..hhttttttsccc..': '..hhttttttskVk..',
+  '..hhtttttsssc...': '..hhtttttsskkk..',
+}
+const CELU_SITTING = MATE_SITTING.map((row) => MATE_TO_CELU[row] ?? row)
+
 const PLAYER_FRAMES: Record<string, string[]> = {
   ...Object.fromEntries(Object.entries(LEGS).map(([name, legs]) => [name, [...TORSO, ...legs]])),
   mate: MATE_SITTING,
+  celu: CELU_SITTING,
 }
 
 const MATE = [
@@ -240,6 +259,72 @@ const YERBA = [
   'wwwwwwwW.',
 ]
 
+// El compañero que te muestra reels, 16x24, sentado en el cordón.
+const COMPANERO_QUIETO = [
+  '................',
+  '................',
+  '................',
+  '................',
+  '................',
+  '................',
+  '....kkkkkk......',
+  '...kkkkkkkk.....',
+  '..kkkkkkkkkk....',
+  '..kkssssssss....',
+  '..kssssksskS....',
+  '...sssssssss....',
+  '...skkkkkkks....',
+  '....kkkmmkk.....',
+  '.....kkkkk......',
+  '....iiiziii.....',
+  '...iiiizizzi....',
+  '...iiiiisssVk...',
+  '...iiiiiiissVk..',
+  '...iiiiiiii.kk..',
+  '...iiiiiiii.....',
+  '...IIIIIIII.....',
+  '....JJJJJJJJkk..',
+  '....JJJJJJJJkkk.',
+]
+
+const COMPANERO_TIRA = [
+  '................',
+  '................',
+  '................',
+  '................',
+  '................',
+  '................',
+  '....kkkkkk......',
+  '...kkkkkkkk.....',
+  '..kkkkkkkkkk....',
+  '..kkssssssss....',
+  '..kssssksskS....',
+  '...sssssssss....',
+  '...skkkkkkks....',
+  '....kkkmmkk.....',
+  '.....kkkkk......',
+  '...iiiizizzisss.',
+  '...iiiiiiii..sVk',
+  '...iiiiiiii..sVk',
+  '...iiiiiiii.....',
+  '...iiiiiiii.kk..',
+  '...iiiiiiii.....',
+  '...IIIIIIII.....',
+  '....JJJJJJJJkk..',
+  '....JJJJJJJJkkk.',
+]
+
+const CELU = [
+  'kkkkkk',
+  'kVVVVk',
+  'kVmmVk',
+  'kVmmVk',
+  'kVVVVk',
+  'kyyyyk',
+  'kVVVVk',
+  'kkkkkk',
+]
+
 const PALA = [
   '..cccc..',
   '..c..c..',
@@ -260,6 +345,10 @@ const PALA = [
 ]
 
 const plainTile = (c: string) => ['X'.repeat(16), ...Array(14).fill(`X${c.repeat(14)}X`), 'X'.repeat(16)]
+
+const ASPHALT = 'q'.repeat(16)
+const ROAD = ['Q'.repeat(16), 'Q'.repeat(16), ...Array(14).fill(ASPHALT)]
+const LANE = [...Array(3).fill(ASPHALT), 'qqqqzzzzzzzzqqqq', 'qqqqzzzzzzzzqqqq', ...Array(11).fill(ASPHALT)]
 
 const PRIZE = [
   'XXXXXXXXXXXXXXXX',
@@ -298,18 +387,55 @@ function makeTexture(scene: Phaser.Scene, key: string, frames: Record<string, st
   texture.refresh()
 }
 
+export const BUS_W = 60
+export const BUS_H = 32
+
+/** El bondi, mirando a la derecha. Son casi todos rectángulos, así que va con código y no en ASCII. */
+function makeBus(scene: Phaser.Scene) {
+  const texture = scene.textures.createCanvas('bus', BUS_W, BUS_H)!
+  const box = (color: string, x: number, y: number, w: number, h: number) => {
+    texture.context.fillStyle = color
+    texture.context.fillRect(x, y, w, h)
+  }
+  box('#f7f7f7', 2, 0, 56, 2) // techo
+  box('#c8322b', 0, 2, 60, 25)
+  box('#f7f7f7', 0, 17, 60, 2) // franja
+  box('#ffd23e', 0, 19, 60, 1)
+  for (const x of [3, 13, 23]) box('#bfe3f5', x, 6, 8, 9)
+  box('#1a1020', 34, 6, 9, 21) // puerta
+  box('#bfe3f5', 35, 7, 3, 18)
+  box('#bfe3f5', 39, 7, 3, 18)
+  box('#bfe3f5', 52, 10, 8, 6) // parabrisas
+  box('#1a1020', 46, 2, 13, 7) // cartel con la línea
+  const digits = { 5: ['###', '#..', '##.', '..#', '##.'], 8: ['###', '#.#', '###', '#.#', '###'] }
+  ;[digits[5], digits[8]].forEach((rows, i) =>
+    rows.forEach((row, y) => [...row].forEach((c, x) => c === '#' && box('#ffd23e', 49 + i * 4 + x, 3 + y, 1, 1))),
+  )
+  box('#2c2c34', 0, 26, 60, 2) // paragolpes
+  box('#fff3b0', 57, 21, 3, 3) // faro
+  for (const x of [8, 45]) {
+    box('#1a1020', x + 1, 23, 7, 9)
+    box('#1a1020', x, 24, 9, 7)
+    box('#a9adba', x + 3, 26, 3, 3)
+  }
+  texture.refresh()
+}
+
 /** Genera las texturas y animaciones. Se puede llamar en cada reinicio de escena. */
 export function createArt(scene: Phaser.Scene) {
   if (scene.textures.exists('player')) return
 
   makeTexture(scene, 'player', PLAYER_FRAMES)
   // El orden define el índice de cada tile en el mapa (ver Tile en level.ts).
-  makeTexture(scene, 'tiles', { ground: plainTile('l'), prize: PRIZE, used: plainTile('u') })
+  makeTexture(scene, 'tiles', { ground: plainTile('l'), prize: PRIZE, used: plainTile('u'), road: ROAD, lane: LANE })
   makeTexture(scene, 'vecino', {
     quieto: [...VECINO_QUIETO, ...VECINO_PIERNAS],
     grita: [...VECINO_GRITA, ...VECINO_PIERNAS],
     sentado: VECINO_SENTADO,
   })
+  makeBus(scene)
+  makeTexture(scene, 'companero', { quieto: COMPANERO_QUIETO, grita: COMPANERO_TIRA, sentado: COMPANERO_QUIETO })
+  makeTexture(scene, 'celu', { celu: CELU })
   makeTexture(scene, 'pala', { pala: PALA })
   makeTexture(scene, 'yerba', { yerba: YERBA })
   makeTexture(scene, 'items', { mate: MATE, cafe: CAFE })
