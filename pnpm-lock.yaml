@@ -11,6 +11,9 @@ importers:
       '@fontsource/press-start-2p':
         specifier: ^5.3.1
         version: 5.3.1
+      '@fontsource/tiny5':
+        specifier: ^5.3.2
+        version: 5.3.2
       phaser:
         specifier: ^4.3.0
         version: 4.3.0
@@ -26,6 +29,9 @@ packages:
 
   '@fontsource/press-start-2p@5.3.1':
     resolution: {integrity: sha512-dyMnUtvCuQsIDrPk77UkTeqzw2YO+7wsmOJcxaGlf3s1WQ6WDXqVO3SBpkBfZZLvUtegLAKkbRoMyUZK7g+OSA==}
+
+  '@fontsource/tiny5@5.3.2':
+    resolution: {integrity: sha512-akrPmsSpBjetNu3RWP8px3c03xYgyHraJiDibDh72e/NCEATYOIhQNjUWPkISHUJcngRIgK/LwfZGqxersq1zw==}
 
   '@oxc-project/types@0.163.0':
     resolution: {integrity: sha512-qhrnX/CaAe5hmDfzReWpZifJ7hJ7hfR4ChsDF355GjyoQAJjB2wXy5aFvJqpNCu1sEevUO45REl7JgtF1X+y8w==}
@@ -444,6 +450,8 @@ packages:
 snapshots:
 
   '@fontsource/press-start-2p@5.3.1': {}
+
+  '@fontsource/tiny5@5.3.2': {}
 
   '@oxc-project/types@0.163.0': {}
 

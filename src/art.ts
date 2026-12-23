@@ -21,6 +21,14 @@ const PALETTE: Record<string, string> = {
   b: '#d5d9e2', // bombilla
   v: '#ffffff', // vapor
   l: '#b5651d', // ladrillo
+  w: '#f7e11e', // paquete de yerba
+  W: '#c2a90f', // costado del paquete
+  D: '#1d6b38', // franja del paquete
+  O: '#f08a24', // sol del paquete
+  a: '#8f909c', // canas y bigote
+  e: '#e5745c', // cara colorada
+  d: '#75804a', // bermuda
+  N: '#93431c', // ojotas
   X: '#6d3d11', // borde de los bloques
   u: '#8d6a4a', // bloque ya cabeceado
 }
@@ -144,6 +152,113 @@ const CAFE = [
   '...zzzzzz...',
 ]
 
+// El vecino anti municipal, 16x24, mirando a la derecha.
+const VECINO_PIERNAS = [
+  '....dddddddd....',
+  '....ddddddddd...',
+  '....dddd.dddd...',
+  '....dddd.dddd...',
+  '.....ss...ss....',
+  '.....zz...zz....',
+  '.....NNN..NNN...',
+]
+
+const VECINO_QUIETO = [
+  '................',
+  '.....ssssss.....',
+  '....ssssssss....',
+  '...asssssssss...',
+  '...aassssssss...',
+  '...aasskssks....',
+  '...aasskssks....',
+  '....sssssssss...',
+  '....ssaaaaaa....',
+  '....sSssmmss....',
+  '.....SSSSSS.....',
+  '....zzzssszz....',
+  '...szzzzzzzzs...',
+  '...szzzzzzzzs...',
+  '...szzzzzzzzzs..',
+  '...szzzzzzzzzs..',
+  '...sZzzzzzzzZs..',
+]
+
+// Colorado, a los gritos y con el brazo en alto.
+const VECINO_GRITA = [
+  '..............s.',
+  '.....eeeeee...s.',
+  '....eeeeeeee..s.',
+  '...aeeeeeeeee.s.',
+  '...aaekkeekke.s.',
+  '...aaeekeekee.s.',
+  '...aaeekeekee.s.',
+  '....eeaaaaaa.ss.',
+  '....eekkkkke.s..',
+  '....eekmmmke.s..',
+  '.....eekkke.ss..',
+  '....zzzssszzss..',
+  '...szzzzzzzzs...',
+  '...szzzzzzzz....',
+  '...szzzzzzzzz...',
+  '...szzzzzzzzz...',
+  '...sZzzzzzzzZ...',
+]
+
+// Lo pisaron: sentado, con los ojos cerrados.
+const VECINO_SENTADO = [
+  ...Array(5).fill('.'.repeat(16)),
+  ...VECINO_QUIETO.slice(0, 5),
+  '...aassssssss...',
+  '...aaskkskkss...',
+  '....sssssssss...',
+  '....ssaaaaaa....',
+  '....sSssssss....',
+  '.....SSSSSS.....',
+  '....zzzssszz....',
+  '...szzzzzzzzs...',
+  '...szzzzzzzzs...',
+  '...szzzzzzzzzs..',
+  '...szzzzzzzzzs..',
+  '...sZzzzzzzzZs..',
+  '....dddddddsszN.',
+  '....dddddddsszN.',
+]
+
+// Paquete de yerba, 9x12: amarillo, con sol y franja verde.
+const YERBA = [
+  'wwwwwwwW.',
+  'wDDDDDwWW',
+  'wwDODwwWW',
+  'wwOOOwwWW',
+  'wOOOODDWW',
+  'wOODDDwWW',
+  'DDDzDwwWW',
+  'DDDOOwwWW',
+  'wOOOOwwWW',
+  'wwwwwwwWW',
+  'wDDDDDwWW',
+  'wwwwwwwW.',
+]
+
+const PALA = [
+  '..cccc..',
+  '..c..c..',
+  '..cccc..',
+  '...oo...',
+  '...oo...',
+  '...oo...',
+  '...oo...',
+  '...oo...',
+  '...oo...',
+  '..bbbb..',
+  '.bbbbbb.',
+  '.bbZZbb.',
+  '.bbZZbb.',
+  '.bbbbbb.',
+  '..bbbb..',
+  '...bb...',
+]
+
 const plainTile = (c: string) => ['X'.repeat(16), ...Array(14).fill(`X${c.repeat(14)}X`), 'X'.repeat(16)]
 
 const PRIZE = [
@@ -190,6 +305,13 @@ export function createArt(scene: Phaser.Scene) {
   makeTexture(scene, 'player', PLAYER_FRAMES)
   // El orden define el índice de cada tile en el mapa (ver Tile en level.ts).
   makeTexture(scene, 'tiles', { ground: plainTile('l'), prize: PRIZE, used: plainTile('u') })
+  makeTexture(scene, 'vecino', {
+    quieto: [...VECINO_QUIETO, ...VECINO_PIERNAS],
+    grita: [...VECINO_GRITA, ...VECINO_PIERNAS],
+    sentado: VECINO_SENTADO,
+  })
+  makeTexture(scene, 'pala', { pala: PALA })
+  makeTexture(scene, 'yerba', { yerba: YERBA })
   makeTexture(scene, 'items', { mate: MATE, cafe: CAFE })
 
   scene.anims.create({
