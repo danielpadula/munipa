@@ -53,6 +53,8 @@ export function createApp(dbPath: string, password: string, now = Date.now) {
     return 204
   }
 
+  const listCorreos = (order: 'ASC' | 'DESC') =>
+    db.prepare(`SELECT correo, date(at / 1000 - 10800, 'unixepoch') dia FROM correos ORDER BY at ${order}`).all() as { correo: string; dia: string }[]
   const countCorreos = () => (db.prepare('SELECT count(*) n FROM correos').get() as { n: number }).n
 
   function countOnline() {
@@ -76,8 +78,9 @@ export function createApp(dbPath: string, password: string, now = Date.now) {
       const trs = data.map((r) => `<tr><th scope="row">${r.nombre || '-'}</th><td class="n">${r.n}</td><td><i style="width:${(100 * r.n) / max}%"></i></td></tr>`)
       return `<section><h2>${title}</h2>${trs.length ? `<table>${trs.join('')}</table>` : '<p>Todavía nada.</p>'}</section>`
     }
+    const correos = listCorreos('DESC')
     return `<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="refresh" content="30"><title>Munipa: tablero</title><style>
+<title>Munipa: tablero</title><style>
 :root{color-scheme:light dark;--bg:#ffffff;--ink:#191919;--soft:#666666;--line:#e7e7e7;--bar:#257de0}
 @media(prefers-color-scheme:dark){:root{--bg:#191919;--ink:#efefef;--soft:#9c9c9c;--line:#303030;--bar:#338ced}}
 body{margin:0 auto;padding:24px 16px;max-width:960px;font:15px/1.4 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
@@ -87,11 +90,30 @@ h1{font-size:20px;margin:0}h2{font-size:15px;margin:0 0 8px}p{color:var(--soft);
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:32px}
 table{width:100%;border-collapse:collapse}th{font-weight:400;text-align:left;white-space:nowrap;padding:4px 12px 4px 0}
 .n{text-align:right;padding-right:12px;font-variant-numeric:tabular-nums}td:last-child{width:60%}
-a{color:var(--bar)}i{display:block;height:12px;min-width:2px;background:var(--bar);border-radius:0 4px 4px 0}
+a{color:var(--bar)}
+.correos{margin-top:32px}.correos h2 span{font-weight:400;color:var(--soft)}.bar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-bottom:8px}
+input{flex:1;min-width:0;max-width:320px;padding:8px;font:inherit;color:inherit;background:none;border:1px solid var(--soft);border-radius:4px}
+.lista{max-height:400px;overflow:auto;border-top:1px solid var(--line)}.lista th{white-space:normal;overflow-wrap:anywhere}.lista td:last-child{width:auto;text-align:right;white-space:nowrap;color:var(--soft)}
+i{display:block;height:12px;min-width:2px;background:var(--bar);border-radius:0 4px 4px 0}
 </style><h1>Munipa</h1><p>Últimos ${DIAS} días. Se actualiza solo cada 30 segundos.</p>
 <div class="tiles">${tile('conectados ahora', countOnline())}${tile('visitas', count('visita'))}${tile('partidas', partidas)}${tile('llegaron a horario', aHorario)}${tile('llegaron tarde', tarde)}${tile('de las partidas llega', partidas ? `${Math.round((100 * (aHorario + tarde)) / partidas)}%` : '-')}</div>
 <div class="grid">${table('Hasta dónde llegan', group('tramo', `'tramo'`, 'min(detalle)'))}${table('Partidas por día', group(DIA, `'partida'`, '1 DESC'))}${table('Quién les saca vidas', group('detalle', `'vida'`))}${table('Dónde pierden vidas', group('tramo', `'vida'`))}${table('Dónde se quedan sin vidas', group('tramo', `'sin_vidas'`))}${table('A qué hora llegan', group('detalle', `'llego','llego_tarde'`))}${table('Con qué juegan', group('detalle', `'partida'`))}</div>
-<p style="margin-top:32px">${countCorreos()} anotados para el próximo nivel. <a href="/tablero/correos.csv">Descargar correos</a></p></html>`
+<section class="correos"><h2>Anotados para el próximo nivel: <span id="cuantos" aria-live="polite">${correos.length}</span></h2>
+<div class="bar"><input id="buscar" type="search" placeholder="Buscar correo" aria-label="Buscar correo"><a href="/tablero/correos.csv">Descargar todos</a></div>
+${correos.length ? `<div class="lista" tabindex="0" role="region" aria-label="Correos"><table>${correos.map((r) => `<tr><th scope="row">${r.correo}</th><td>${r.dia}</td></tr>`).join('')}</table></div>` : '<p>Todavía nadie.</p>'}</section>
+<script>
+const buscar = document.getElementById('buscar'), filas = [...document.querySelectorAll('.lista tr')]
+function filtrar() {
+  const q = buscar.value.trim().toLowerCase()
+  for (const f of filas) f.hidden = !f.cells[0].textContent.includes(q)
+  const n = filas.filter((f) => !f.hidden).length
+  document.getElementById('cuantos').textContent = q ? n + ' de ' + filas.length : n
+}
+buscar.addEventListener('input', filtrar)
+filtrar() // el navegador puede volver con la búsqueda escrita
+// Se actualiza solo, salvo que estés buscando.
+setInterval(() => buscar.value || document.activeElement === buscar || location.reload(), 30000)
+</script></html>`
   }
 
   const sha = (s: string) => createHash('sha256').update(s).digest()
@@ -109,8 +131,7 @@ a{color:var(--bar)}i{display:block;height:12px;min-width:2px;background:var(--ba
       if (req.method === 'GET' && (req.url === '/tablero' || req.url === '/tablero/correos.csv')) {
         if (!allowed(req.headers.authorization)) return reply(401, 'Con contraseña', { 'WWW-Authenticate': 'Basic realm="Munipa"' })
         if (req.url !== '/tablero') {
-          const rows = db.prepare(`SELECT correo, date(at / 1000 - 10800, 'unixepoch') dia FROM correos ORDER BY at`).all()
-          const csv = ['correo,dia', ...rows.map((r) => `${r.correo},${r.dia}`)].join('\n')
+          const csv = ['correo,dia', ...listCorreos('ASC').map((r) => `${r.correo},${r.dia}`)].join('\n')
           return reply(200, csv, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="correos.csv"', 'Cache-Control': 'no-store' })
         }
         return reply(200, dashboard(), { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' })

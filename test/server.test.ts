@@ -35,6 +35,8 @@ test('guarda eventos válidos, rechaza el resto y cuenta conectados', async (t) 
   const csv = await fetch(`${base}/tablero/correos.csv`, { headers: { authorization: `Basic ${btoa('munipa:secreta')}` } })
   assert.equal(await csv.text(), 'correo,dia\nana@muni.gob.ar,2026-01-01')
 
+  assert.match(await (await view('munipa:secreta')).text(), /<th scope="row">ana@muni\.gob\.ar<\/th><td>2026-01-01</)
+
   clock += 80_000
   assert.match(await (await view('munipa:secreta')).text(), /<b>0<\/b>conectados ahora/)
 })
