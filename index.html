@@ -23,6 +23,20 @@
       #jump span { border-radius: 50%; }
       #controls svg { width: 45%; fill: #fffd; }
       #pad[data-dir='left'] span:first-child, #pad[data-dir='right'] span:last-child, #jump[data-on] span { background: #fff9; }
+
+      #correo {
+        position: fixed; z-index: 2; top: 52%; left: 50%; transform: translateX(-50%);
+        box-sizing: border-box; width: min(360px, calc(100vw - 24px)); padding: 12px;
+        background: #000; color: #fff; font: 16px/1.3 system-ui, sans-serif; text-align: center; touch-action: auto;
+        opacity: .99; /* si es opaco, Chrome recorta espejado lo que tapa del canvas y deja un rectángulo blanco */
+      }
+      #correo[hidden] { display: none; }
+      #correo div { display: flex; gap: 8px; margin: 8px 0; }
+      #correo input { flex: 1; min-width: 0; padding: 8px; border: 0; border-radius: 0; font: inherit; background: #fff; color: #000; }
+      #correo button { padding: 8px 12px; border: 0; border-radius: 0; font: inherit; font-weight: 700; background: #ffd23e; color: #000; cursor: pointer; }
+      #correo :focus-visible { outline: 3px solid #5c94fc; outline-offset: 2px; }
+      #correo small { color: #bbb; }
+      #correo output { display: block; color: #ffd23e; }
     </style>
   </head>
   <body>
@@ -35,6 +49,15 @@
         <span><svg viewBox="0 0 10 10"><path d="M0 8h10L5 1z" /></svg></span>
       </div>
     </div>
+    <form id="correo" hidden>
+      <label for="mail">¿Te avisamos cuando haya un nivel nuevo?</label>
+      <div>
+        <input id="mail" type="email" autocomplete="email" placeholder="tu correo" maxlength="120" required />
+        <button>Avisame</button>
+      </div>
+      <output></output>
+      <small>Es opcional. Lo usamos solo para eso.</small>
+    </form>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

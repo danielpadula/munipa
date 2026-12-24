@@ -27,6 +27,14 @@ test('guarda eventos válidos, rechaza el resto y cuenta conectados', async (t) 
   assert.match(html, />2026-01-01</)
   assert.match(html, />bondi<\/th><td class="n">1</)
 
+  const correo = async (c: unknown) => (await fetch(`${base}/api/correo`, { method: 'POST', body: JSON.stringify({ correo: c }) })).status
+  assert.equal(await correo(' Ana@Muni.gob.ar '), 204)
+  assert.equal(await correo('ana@muni.gob.ar'), 204) // repetido: no se nota ni se duplica
+  for (const bad of ['', 'ana', 'ana@muni', '=1+1@a.com', 'a b@c.com', 'a@b.com,x', 5, null]) assert.equal(await correo(bad), 400)
+  assert.equal((await fetch(`${base}/tablero/correos.csv`)).status, 401)
+  const csv = await fetch(`${base}/tablero/correos.csv`, { headers: { authorization: `Basic ${btoa('munipa:secreta')}` } })
+  assert.equal(await csv.text(), 'correo,dia\nana@muni.gob.ar,2026-01-01')
+
   clock += 80_000
   assert.match(await (await view('munipa:secreta')).text(), /<b>0<\/b>conectados ahora/)
 })

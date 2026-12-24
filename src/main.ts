@@ -2,7 +2,8 @@ import '@fontsource/press-start-2p'
 import '@fontsource/tiny5'
 import * as Phaser from 'phaser'
 import { clockText, isLate } from './clock'
-import { CHECKPOINTS, LEVEL, TILE, Tile, tramoAt } from './level'
+import { hideCorreo, setupCorreo, showCorreo } from './correo'
+import { CHECKPOINTS, LEVEL, NOMBRES, TILE, Tile, tramoAt } from './level'
 import { BUS_H, BUS_W, FONT, SMALL_FONT, createArt, drawMunicipalidad } from './art'
 import { setupMetrics, track } from './metrics'
 import { TitleScene } from './title'
@@ -127,6 +128,7 @@ class GameScene extends Phaser.Scene {
   private doorX = 0
   private flag!: Phaser.GameObjects.Container
   private spawnX = SPAWN_X
+  private tramo = -1 // el más lejano que pisó en esta partida
   // Vidas y hora sobreviven al reinicio de escena: caerse cuesta una vida y el tiempo perdido.
   private lives = LIVES
   private yerbas = 0
@@ -163,7 +165,7 @@ class GameScene extends Phaser.Scene {
     this.busAt = 0
     this.busCloud = null
 
-    if (!this.elapsed) track('partida') // al caerse también pasa por acá, con el reloj andando
+    if (!this.elapsed) track('partida', '', matchMedia('(pointer: coarse)').matches ? 'celular' : 'compu') // al caerse también pasa por acá, con el reloj andando
 
     createArt(this)
 
@@ -310,8 +312,15 @@ class GameScene extends Phaser.Scene {
     this.sillas.forEach((s) => this.updateSilla(s, delta))
     this.updateBus()
 
+    const tramo = tramoAt(this.player.x)
+    if (tramo > this.tramo) {
+      this.tramo = tramo
+      track('tramo', NOMBRES[tramo], String(tramo))
+    }
+
     if (this.player.x >= this.goalX) {
       const late = isLate(clockMs)
+      track('tramo', 'la muni', String(NOMBRES.length))
       track(late ? 'llego_tarde' : 'llego', '', clockText(clockMs))
       this.arrive(late, () => this.end(`LLEGASTE ${clockText(clockMs)}`, late ? 'TARDE:\nCHAU PRESENTISMO' : 'PRESENTISMO\nCOBRADO'))
     } else if (this.player.y > LEVEL.length * TILE + 32) {
@@ -663,11 +672,11 @@ class GameScene extends Phaser.Scene {
 
   /** Devuelve true si todavía le quedan vidas. */
   private loseLife(by: string) {
-    track('vida', tramoAt(this.player.x), by)
+    track('vida', NOMBRES[tramoAt(this.player.x)], by)
     this.lives--
     this.hud.setText(`VIDAS ${this.lives}`)
     if (this.lives > 0) return true
-    track('sin_vidas', tramoAt(this.player.x), by)
+    track('sin_vidas', NOMBRES[tramoAt(this.player.x)], by)
     this.end('SIN VIDAS', '') // acá va a ir el artículo 58
     return false
   }
@@ -770,6 +779,7 @@ class GameScene extends Phaser.Scene {
 
   private end(title: string, detail: string) {
     this.endedAt = this.time.now
+    showCorreo()
     this.player.setAlpha(1)
     this.physics.pause()
     this.player.anims.stop()
@@ -783,6 +793,8 @@ class GameScene extends Phaser.Scene {
   }
 
   private newGame() {
+    hideCorreo()
+    this.tramo = -1
     this.lives = LIVES
     this.yerbas = 0
     this.elapsed = 0
@@ -798,6 +810,7 @@ await Promise.allSettled([FONT, SMALL_FONT].map((font) => document.fonts.load(`8
 
 setupTouch()
 setupMetrics()
+setupCorreo()
 
 const game = new Phaser.Game({
   type: Phaser.AUTO,

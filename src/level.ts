@@ -107,7 +107,7 @@ const OFICINA = [
   '################################################....##############################################',
 ]
 
-const NOMBRES = ['casa', 'avenida', 'obra', 'plaza', 'avenida 2', 'centro', 'oficina']
+export const NOMBRES = ['casa', 'avenida', 'obra', 'plaza', 'avenida 2', 'centro', 'oficina']
 const TRAMOS = [CASA, AVENIDA, OBRA, PLAZA, AVENIDA_2, CENTRO, OFICINA]
 const row = (y: number) => TRAMOS.map((tramo) => tramo[y]).join('')
 const SKY = '.'.repeat(row(0).length)
@@ -117,8 +117,8 @@ export const LEVEL = [...Array<string>(5).fill(SKY), ...CASA.map((_, y) => row(y
 /** Columnas donde reaparece al caerse; la primera es la salida. */
 export const CHECKPOINTS = [2, ...[...LEVEL[12]].flatMap((c, x) => (c === 'p' ? [x] : []))]
 
-/** En qué tramo cae una posición, para las métricas. */
+/** Índice en NOMBRES del tramo donde cae una posición, para las métricas. */
 export function tramoAt(x: number) {
   let end = 0
-  return NOMBRES[TRAMOS.findIndex((tramo) => x < (end += tramo[0].length * TILE))] ?? 'oficina'
+  return Math.max(0, TRAMOS.findIndex((tramo) => x < (end += tramo[0].length * TILE)))
 }

@@ -3,10 +3,11 @@ import { createHash, timingSafeEqual } from 'node:crypto'
 import { createServer } from 'node:http'
 import { DatabaseSync } from 'node:sqlite'
 
-const TIPOS = ['visita', 'partida', 'vida', 'sin_vidas', 'llego', 'llego_tarde']
+const TIPOS = ['visita', 'partida', 'tramo', 'vida', 'sin_vidas', 'llego', 'llego_tarde']
 const ONLINE_MS = 75_000 // el juego late cada 30 s: se perdona un latido
 const MAX_ONLINE = 10_000
 const DIAS = 14
+const MAX_CORREOS = 20_000 // que nadie llene el disco
 const DIA = `date(at / 1000 - 10800, 'unixepoch')` // hora argentina, UTC-3 todo el año
 
 /** `password` vacío deja el tablero cerrado. */
@@ -14,7 +15,8 @@ export function createApp(dbPath: string, password: string, now = Date.now) {
   const db = new DatabaseSync(dbPath)
   db.exec(`PRAGMA journal_mode = WAL;
     CREATE TABLE IF NOT EXISTS eventos (at INTEGER NOT NULL, sesion TEXT NOT NULL, tipo TEXT NOT NULL, tramo TEXT NOT NULL, detalle TEXT NOT NULL);
-    CREATE INDEX IF NOT EXISTS eventos_at ON eventos (at);`)
+    CREATE INDEX IF NOT EXISTS eventos_at ON eventos (at);
+    CREATE TABLE IF NOT EXISTS correos (correo TEXT PRIMARY KEY, at INTEGER NOT NULL);`)
   const insert = db.prepare('INSERT INTO eventos VALUES (?, ?, ?, ?, ?)')
   // ponytail: en memoria, al reiniciar tarda 30 s en volver a contar bien
   const online = new Map<string, number>()
@@ -36,6 +38,22 @@ export function createApp(dbPath: string, password: string, now = Date.now) {
     if (tipo !== 'latido') insert.run(now(), sesion, tipo, tramo, detalle)
     return true
   }
+
+  /** Aparte de las métricas: nada une un correo con lo que jugó. Si ya estaba no se lo decimos a nadie. */
+  function saveCorreo(body: string) {
+    let correo: unknown
+    try {
+      correo = Object(JSON.parse(body)).correo
+    } catch {}
+    if (typeof correo !== 'string') return 400
+    correo = correo.trim().toLowerCase()
+    if ((correo as string).length > 120 || !/^[a-z0-9][a-z0-9._%+-]*@[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(correo as string)) return 400
+    if (countCorreos() >= MAX_CORREOS) return 503
+    db.prepare('INSERT OR IGNORE INTO correos VALUES (?, ?)').run(correo as string, now())
+    return 204
+  }
+
+  const countCorreos = () => (db.prepare('SELECT count(*) n FROM correos').get() as { n: number }).n
 
   function countOnline() {
     for (const [id, at] of online) if (now() - at > ONLINE_MS) online.delete(id)
@@ -69,10 +87,11 @@ h1{font-size:20px;margin:0}h2{font-size:15px;margin:0 0 8px}p{color:var(--soft);
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:32px}
 table{width:100%;border-collapse:collapse}th{font-weight:400;text-align:left;white-space:nowrap;padding:4px 12px 4px 0}
 .n{text-align:right;padding-right:12px;font-variant-numeric:tabular-nums}td:last-child{width:60%}
-i{display:block;height:12px;min-width:2px;background:var(--bar);border-radius:0 4px 4px 0}
+a{color:var(--bar)}i{display:block;height:12px;min-width:2px;background:var(--bar);border-radius:0 4px 4px 0}
 </style><h1>Munipa</h1><p>Últimos ${DIAS} días. Se actualiza solo cada 30 segundos.</p>
 <div class="tiles">${tile('conectados ahora', countOnline())}${tile('visitas', count('visita'))}${tile('partidas', partidas)}${tile('llegaron a horario', aHorario)}${tile('llegaron tarde', tarde)}${tile('de las partidas llega', partidas ? `${Math.round((100 * (aHorario + tarde)) / partidas)}%` : '-')}</div>
-<div class="grid">${table('Partidas por día', group(DIA, `'partida'`, '1 DESC'))}${table('Quién les saca vidas', group('detalle', `'vida'`))}${table('Dónde pierden vidas', group('tramo', `'vida'`))}${table('Dónde se quedan sin vidas', group('tramo', `'sin_vidas'`))}${table('A qué hora llegan', group('detalle', `'llego','llego_tarde'`))}</div></html>`
+<div class="grid">${table('Hasta dónde llegan', group('tramo', `'tramo'`, 'min(detalle)'))}${table('Partidas por día', group(DIA, `'partida'`, '1 DESC'))}${table('Quién les saca vidas', group('detalle', `'vida'`))}${table('Dónde pierden vidas', group('tramo', `'vida'`))}${table('Dónde se quedan sin vidas', group('tramo', `'sin_vidas'`))}${table('A qué hora llegan', group('detalle', `'llego','llego_tarde'`))}${table('Con qué juegan', group('detalle', `'partida'`))}</div>
+<p style="margin-top:32px">${countCorreos()} anotados para el próximo nivel. <a href="/tablero/correos.csv">Descargar correos</a></p></html>`
   }
 
   const sha = (s: string) => createHash('sha256').update(s).digest()
@@ -82,13 +101,18 @@ i{display:block;height:12px;min-width:2px;background:var(--bar);border-radius:0 
   return createServer(async (req, res) => {
     const reply = (status: number, body = '', headers = {}) => res.writeHead(status, headers).end(body)
     try {
-      if (req.method === 'POST' && req.url === '/api/evento') {
+      if (req.method === 'POST' && (req.url === '/api/evento' || req.url === '/api/correo')) {
         let body = ''
         for await (const chunk of req) if ((body += chunk).length > 500) return reply(413, '', { Connection: 'close' })
-        return reply(save(body) ? 204 : 400)
+        return reply(req.url === '/api/correo' ? saveCorreo(body) : save(body) ? 204 : 400)
       }
-      if (req.method === 'GET' && req.url === '/tablero') {
+      if (req.method === 'GET' && (req.url === '/tablero' || req.url === '/tablero/correos.csv')) {
         if (!allowed(req.headers.authorization)) return reply(401, 'Con contraseña', { 'WWW-Authenticate': 'Basic realm="Munipa"' })
+        if (req.url !== '/tablero') {
+          const rows = db.prepare(`SELECT correo, date(at / 1000 - 10800, 'unixepoch') dia FROM correos ORDER BY at`).all()
+          const csv = ['correo,dia', ...rows.map((r) => `${r.correo},${r.dia}`)].join('\n')
+          return reply(200, csv, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="correos.csv"', 'Cache-Control': 'no-store' })
+        }
         return reply(200, dashboard(), { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' })
       }
       reply(404)
