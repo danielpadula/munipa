@@ -1,0 +1,22 @@
+# Va en /etc/systemd/system/. La contraseña del tablero: TABLERO_PASSWORD en /etc/munipa.env (root, 600).
+[Unit]
+Description=munipa (métricas del juego)
+After=network.target
+
+[Service]
+DynamicUser=yes
+StateDirectory=munipa
+WorkingDirectory=/opt/munipa
+Environment=DB=/var/lib/munipa/munipa.db PORT=8005
+EnvironmentFile=/etc/munipa.env
+ExecStart=/opt/munipa/node server/server.ts
+Restart=always
+RestartSec=5
+# Droplet compartido: que nunca moleste a los demás.
+MemoryMax=150M
+CPUQuota=50%
+ProtectHome=yes
+PrivateDevices=yes
+
+[Install]
+WantedBy=multi-user.target

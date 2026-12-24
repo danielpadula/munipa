@@ -2,8 +2,9 @@ import '@fontsource/press-start-2p'
 import '@fontsource/tiny5'
 import * as Phaser from 'phaser'
 import { clockText, isLate } from './clock'
-import { CHECKPOINTS, LEVEL, TILE, Tile } from './level'
+import { CHECKPOINTS, LEVEL, TILE, Tile, tramoAt } from './level'
 import { BUS_H, BUS_W, FONT, SMALL_FONT, createArt, drawMunicipalidad } from './art'
+import { setupMetrics, track } from './metrics'
 import { TitleScene } from './title'
 import { setupTouch, takeJump, touch } from './touch'
 
@@ -162,6 +163,8 @@ class GameScene extends Phaser.Scene {
     this.busAt = 0
     this.busCloud = null
 
+    if (!this.elapsed) track('partida') // al caerse también pasa por acá, con el reloj andando
+
     createArt(this)
 
     const map = this.make.tilemap({
@@ -192,7 +195,7 @@ class GameScene extends Phaser.Scene {
     this.palas = this.physics.add.group()
     this.physics.add.collider(this.palas, this.ground, (pala) => pala.destroy())
     this.physics.add.overlap(this.player, this.palas, (_player, pala) => {
-      if (this.hurt()) (pala as Phaser.Physics.Arcade.Sprite).destroy()
+      if (this.hurt('pala')) (pala as Phaser.Physics.Arcade.Sprite).destroy()
     })
     this.celus = this.physics.add.group({ allowGravity: false })
     this.physics.add.collider(this.celus, this.ground, (celu) => celu.destroy())
@@ -204,7 +207,7 @@ class GameScene extends Phaser.Scene {
     this.buses = this.physics.add.group({ allowGravity: false, immovable: true, frictionX: BUS_GRIP })
     this.physics.add.collider(this.player, this.buses, undefined, (_player, bus) => this.isOnRoof(bus as Phaser.Physics.Arcade.Sprite))
     this.physics.add.overlap(this.player, this.buses, (_player, bus) => {
-      if (!this.busBroken && !this.isOnRoof(bus as Phaser.Physics.Arcade.Sprite)) this.hurt()
+      if (!this.busBroken && !this.isOnRoof(bus as Phaser.Physics.Arcade.Sprite)) this.hurt('bondi')
     })
     this.vecinos = LEVEL.flatMap((row, y) =>
       [...row].flatMap((c, x) => (c === 'v' || c === 'r' ? [this.addVecino(c === 'v' ? 'vecino' : 'companero', (x + 0.5) * TILE, (y + 1) * TILE)] : [])),
@@ -309,11 +312,12 @@ class GameScene extends Phaser.Scene {
 
     if (this.player.x >= this.goalX) {
       const late = isLate(clockMs)
+      track(late ? 'llego_tarde' : 'llego', '', clockText(clockMs))
       this.arrive(late, () => this.end(`LLEGASTE ${clockText(clockMs)}`, late ? 'TARDE:\nCHAU PRESENTISMO' : 'PRESENTISMO\nCOBRADO'))
     } else if (this.player.y > LEVEL.length * TILE + 32) {
       const passed = CHECKPOINTS.map((c) => c * TILE + 8).filter((x) => x <= this.player.x)
       this.spawnX = passed.at(-1) ?? SPAWN_X
-      if (this.loseLife()) this.scene.restart()
+      if (this.loseLife('pozo')) this.scene.restart()
     }
   }
 
@@ -331,7 +335,7 @@ class GameScene extends Phaser.Scene {
     const body = this.player.body as Phaser.Physics.Arcade.Body
     const fromAbove = body.velocity.y > 0 && body.bottom - p.sprite.body!.position.y < 10
     if (!fromAbove) {
-      if (p.kind === 'vecino') this.hurt()
+      if (p.kind === 'vecino') this.hurt('vecino')
       return
     }
     this.player.setVelocityY(-STOMP_BOUNCE)
@@ -361,7 +365,7 @@ class GameScene extends Phaser.Scene {
     // Es tan bajita que los pies pueden tocar el piso en el mismo paso: importa de dónde venía.
     const fromAbove = body.velocity.y >= 0 && body.prev.y + body.height <= c.sprite.body!.position.y + 4
     if (!fromAbove) {
-      this.hurt()
+      this.hurt('cucaracha')
       return
     }
     this.player.setVelocityY(-STOMP_BOUNCE)
@@ -648,20 +652,22 @@ class GameScene extends Phaser.Scene {
   }
 
   /** Un golpe. Devuelve false si le acaban de pegar. Tomando mate también cobra: ese es el riesgo de sentarse. */
-  private hurt() {
+  private hurt(by: string) {
     if (this.endedAt !== null || this.elapsed < this.hurtUntil) return false
     this.hurtUntil = this.elapsed + HURT_MS
     if (this.taps) this.endNube() // un golpe la baja a la realidad
     this.floatText('-1 VIDA', '#ff5555')
-    this.loseLife()
+    this.loseLife(by)
     return true
   }
 
   /** Devuelve true si todavía le quedan vidas. */
-  private loseLife() {
+  private loseLife(by: string) {
+    track('vida', tramoAt(this.player.x), by)
     this.lives--
     this.hud.setText(`VIDAS ${this.lives}`)
     if (this.lives > 0) return true
+    track('sin_vidas', tramoAt(this.player.x), by)
     this.end('SIN VIDAS', '') // acá va a ir el artículo 58
     return false
   }
@@ -791,6 +797,7 @@ class GameScene extends Phaser.Scene {
 await Promise.allSettled([FONT, SMALL_FONT].map((font) => document.fonts.load(`8px ${font}`)))
 
 setupTouch()
+setupMetrics()
 
 const game = new Phaser.Game({
   type: Phaser.AUTO,
